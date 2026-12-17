@@ -85,6 +85,8 @@
 }
 
 .ig-image-panel {
+    position: sticky;
+    top: 16px;
     height: clamp(310px, 56vh, 510px);
     min-height: 0;
     overflow: hidden;
@@ -306,6 +308,7 @@
     }
 
     .ig-image-panel {
+        position: static;
         height: 330px;
         min-height: 0;
     }
@@ -599,6 +602,10 @@
     color: #698177;
     font-size: 0.82rem;
     line-height: 1.55;
+}
+
+.ig-simple-card-wide {
+    grid-column: 1 / -1;
 }
 
 

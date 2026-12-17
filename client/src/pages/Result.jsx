@@ -1,16 +1,7 @@
 import { useState } from "react";
 import api from "../services/api";
+import { toPercent, toTrustScore, legacyLabel } from "../utils/format";
 import "./Result.css";
-
-function toPercent(value, decimals = 0) {
-    const number = Number(value);
-
-    if (Number.isNaN(number)) return null;
-
-    const percentage = number <= 1 ? number * 100 : number;
-
-    return Number(percentage.toFixed(decimals));
-}
 
 function confidenceLevel(confidence) {
     if (confidence === null) return "Not available";
@@ -154,6 +145,55 @@ function getAIContent(aiLikelihood) {
     };
 }
 
+// Metadata is supporting context only. integrityScore: 60 = neutral (no camera
+// info, which is normal for screenshots / messaging apps), up to 100 = full
+// camera details, minus 30 when editing software is listed. It never decides
+// the verdict on its own.
+function getMetadataContent(metadataAnalysis) {
+    const score = Number(metadataAnalysis?.integrityScore);
+
+    if (
+        !metadataAnalysis ||
+        metadataAnalysis.integrityScore === null ||
+        metadataAnalysis.integrityScore === undefined ||
+        !Number.isFinite(score)
+    ) {
+        return {
+            value: "Not available",
+            description: "Metadata could not be read for this image.",
+        };
+    }
+
+    const findings = Array.isArray(metadataAnalysis.findings)
+        ? metadataAnalysis.findings.slice(0, 3).join(" ")
+        : "";
+
+    const caution =
+        "Metadata can be missing or edited, so it is only supporting context.";
+
+    if (score < 50) {
+        return {
+            value: "Editing software noted",
+            description: `${findings} ${caution}`.trim(),
+        };
+    }
+
+    if (score >= 80) {
+        return {
+            value: "Camera details present",
+            description: `${findings} ${caution}`.trim(),
+        };
+    }
+
+    return {
+        value: "No camera details",
+        description: (
+            `${findings} Missing camera details are normal for screenshots ` +
+            `and shared images. ${caution}`
+        ).trim(),
+    };
+}
+
 function getManipulationContent(manipulationLikelihood) {
     if (manipulationLikelihood === null) {
         return {
@@ -217,7 +257,7 @@ function Result({
 
     const classification =
         finalAnalysis.prediction ||
-        fusionAnalysis.prediction ||
+        legacyLabel(fusionAnalysis.prediction) ||
         "Needs Review";
 
     const verdict = getVerdict(classification);
@@ -272,10 +312,10 @@ function Result({
     const shownConfidence =
         isNeedsReview || isDeepScanOverride ? null : confidence;
 
-    const trustScore = toPercent(
+    // Trust Score is already 0-100: do not pass it through toPercent().
+    const trustScore = toTrustScore(
         report.trustScore ??
-        analysis?.trustScore,
-        0
+        analysis?.trustScore
     );
 
     const currentTrustLevel = trustLevel(trustScore);
@@ -284,6 +324,8 @@ function Result({
 
     const manipulationContent =
         getManipulationContent(manipulationLikelihood);
+
+    const metadataContent = getMetadataContent(report.metadataAnalysis);
 
     /*
      * Recommendation from backend is preferred.
@@ -522,7 +564,7 @@ function Result({
                             </p>
 
                             <p className="ig-detector-note">
-                                The two cards below show individual
+                                The cards below show individual
                                 detector signals. The verdict above
                                 combines all evidence, so it can differ
                                 from a single detector.
@@ -560,6 +602,23 @@ function Result({
 
                                     <p>
                                         {manipulationContent.description}
+                                    </p>
+
+                                </div>
+
+                                {/* METADATA */}
+                                <div className="ig-simple-card ig-simple-card-wide">
+
+                                    <span>
+                                        Metadata check
+                                    </span>
+
+                                    <strong>
+                                        {metadataContent.value}
+                                    </strong>
+
+                                    <p>
+                                        {metadataContent.description}
                                     </p>
 
                                 </div>
