@@ -19,11 +19,8 @@ const corsOrigin = process.env.CLIENT_ORIGIN;
 app.use(cors(corsOrigin ? { origin: corsOrigin.split(",") } : undefined));
 app.use(express.json());
 
-app.use("/uploads", express.static("uploads"));
-
 app.use("/api/auth", authRoutes);
 app.use("/api/images", imageRoutes);
-
 app.use("/api/python", pythonRoutes);
 
 app.get("/", (req, res) => {

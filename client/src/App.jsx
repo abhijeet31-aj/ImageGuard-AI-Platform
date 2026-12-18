@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Dashboard from "./pages/Dashboard";
 import Login from "./pages/Login";
 import Result from "./pages/Result";
 import Upload from "./pages/Upload";
 import History from "./pages/History";
 import Register from "./pages/Register";
+import api from "./services/api";
 
 
 function App() {
@@ -29,6 +30,32 @@ function App() {
     setLatestAnalysis(analysis);
     setLatestPreview(preview);
     setView("result");
+  };
+
+  const handleViewHistoryResult = async (analysis) => {
+    try {
+      const token = localStorage.getItem("token");
+
+      const response = await api.get(
+        `/images/${analysis._id}/image`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+          responseType: "blob",
+        }
+      );
+
+      const previewUrl = URL.createObjectURL(response.data);
+
+      setLatestAnalysis(analysis);
+      setLatestPreview(previewUrl);
+      setView("result");
+
+    } catch (error) {
+      console.error("Failed to load result image:", error);
+      alert("Unable to load the stored image. Please try again.");
+    }
   };
 
   if (!isLoggedIn) {
@@ -66,16 +93,20 @@ function App() {
     return (
       <History
         onBack={() => setView("dashboard")}
-        onViewResult={(analysis, imageUrl) => {
-          setLatestAnalysis(analysis);
-          setLatestPreview(imageUrl);
-          setView("result");
-        }}
+        onViewResult={handleViewHistoryResult}
       />
     );
   }
 
   return <Dashboard onLogout={handleLogout} onNavigate={setView} />;
+
+  useEffect(() => {
+    return () => {
+      if (latestPreview?.startsWith("blob:")) {
+        URL.revokeObjectURL(latestPreview);
+      }
+    };
+  }, [latestPreview]);
 }
 
 export default App;

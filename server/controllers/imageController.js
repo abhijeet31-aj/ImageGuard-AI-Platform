@@ -1,4 +1,5 @@
 import path from "path";
+import fs from "fs";
 
 import ImageAnalysis from "../models/ImageAnalysis.js";
 
@@ -416,6 +417,48 @@ export const deepScanImage = async (req, res) => {
             message:
                 error.message ||
                 "Deep scan failed",
+        });
+    }
+};
+
+// GET AUTHENTICATED IMAGE
+export const getAnalysisImage = async (req, res) => {
+    try {
+        const analysis = await ImageAnalysis.findOne({
+            _id: req.params.id,
+            uploadedBy: req.user._id,
+        });
+
+        if (!analysis) {
+            return res.status(404).json({
+                success: false,
+                message: "Image not found or access denied.",
+            });
+        }
+
+        const imagePath = path.resolve(
+            process.cwd(),
+            "uploads",
+            path.basename(analysis.image)
+        );
+
+        if (!fs.existsSync(imagePath)) {
+            return res.status(404).json({
+                success: false,
+                message: "Stored image not found.",
+            });
+        }
+
+        return res.sendFile(imagePath, {
+            dotfiles: "deny",
+        });
+
+    } catch (error) {
+        console.error("Image access error:", error);
+
+        return res.status(500).json({
+            success: false,
+            message: "Unable to retrieve image.",
         });
     }
 };

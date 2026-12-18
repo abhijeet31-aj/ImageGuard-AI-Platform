@@ -1,16 +1,7 @@
 import { useEffect, useState } from "react";
 import api from "../services/api";
+import { toPercent, toTrustScore, legacyLabel } from "../utils/format";
 import "./History.css";
-
-function toPercent(value) {
-    const number = Number(value);
-
-    if (Number.isNaN(number)) return null;
-
-    return Math.round(
-        (number <= 1 ? number * 100 : number) * 10
-    ) / 10;
-}
 
 function displayClassification(classification) {
     switch (classification) {
@@ -38,6 +29,7 @@ function History({ onBack, onViewResult }) {
     const [analyses, setAnalyses] = useState([]);
     const [loading, setLoading] = useState(true);
     const [message, setMessage] = useState("");
+    const [imageUrls, setImageUrls] = useState({});
 
     useEffect(() => {
         const loadHistory = async () => {
@@ -63,6 +55,64 @@ function History({ onBack, onViewResult }) {
 
         loadHistory();
     }, []);
+
+    useEffect(() => {
+        if (analyses.length === 0) {
+            setImageUrls({});
+            return;
+        }
+
+        let cancelled = false;
+        const objectUrls = [];
+
+        const loadImages = async () => {
+            const token = localStorage.getItem("token");
+            const urls = {};
+
+            await Promise.all(
+                analyses.map(async (analysis) => {
+                    try {
+                        const response = await api.get(
+                            `/images/${analysis._id}/image`,
+                            {
+                                headers: {
+                                    Authorization: `Bearer ${token}`,
+                                },
+                                responseType: "blob",
+                            }
+                        );
+
+                        const objectUrl = URL.createObjectURL(response.data);
+
+                        if (cancelled) {
+                            URL.revokeObjectURL(objectUrl);
+                            return;
+                        }
+
+                        urls[analysis._id] = objectUrl;
+                        objectUrls.push(objectUrl);
+
+                    } catch (error) {
+                        console.error(
+                            `Could not load image ${analysis._id}:`,
+                            error
+                        );
+                    }
+                })
+            );
+
+            if (!cancelled) {
+                setImageUrls(urls);
+            }
+        };
+
+        loadImages();
+
+        return () => {
+            cancelled = true;
+            objectUrls.forEach((url) => URL.revokeObjectURL(url));
+        };
+    }, [analyses]);
 
     return (
         <main className="history-page">
@@ -148,7 +198,7 @@ function History({ onBack, onViewResult }) {
 
                                 const rawClassification =
                                     finalAnalysis.prediction ||
-                                    fusionAnalysis.prediction ||
+                                    legacyLabel(fusionAnalysis.prediction) ||
                                     "Needs Review";
 
                                 const classification =
@@ -156,11 +206,33 @@ function History({ onBack, onViewResult }) {
                                         rawClassification
                                     );
 
-                                /* Confidence */
-                                const confidence = toPercent(
-                                    finalAnalysis.confidence ??
-                                    fusionAnalysis.confidence
-                                );
+                                /* Confidence: same rules as Result.jsx.
+                                 * Only the final model's confidence is used.
+                                 * Needs Review and Deep Scan overrides have
+                                 * no meaningful confidence, and a number from
+                                 * another model is never substituted. */
+                                const isNeedsReview =
+                                    rawClassification === "Needs Review";
+
+                                const isDeepScanOverride =
+                                    finalAnalysis.confidenceBasis ===
+                                    "deep_scan_override";
+
+                                const confidence =
+                                    isNeedsReview || isDeepScanOverride
+                                        ? null
+                                        : toPercent(
+                                            finalAnalysis.confidence,
+                                            1
+                                        );
+
+                                const confidenceText = isNeedsReview
+                                    ? "Not enough evidence"
+                                    : isDeepScanOverride
+                                        ? "Deep Scan (region evidence)"
+                                        : confidence === null
+                                            ? "Not available"
+                                            : `${confidence}%`;
 
                                 /* AI Likelihood */
                                 const aiLikelihood =
@@ -170,19 +242,18 @@ function History({ onBack, onViewResult }) {
                                         report.aiDetection
                                             ?.aiProbability ??
                                         report.aiDetection
-                                            ?.ai_probability
+                                            ?.ai_probability,
+                                        1
                                     );
 
                                 /* Trust Score */
-                                const trustScore = toPercent(
+                                const trustScore = toTrustScore(
                                     report.trustScore ??
                                     analysis.trustScore
                                 );
 
                                 /* Uploaded image */
-                                const imageUrl = analysis.image
-                                    ? `http://localhost:5000/uploads/${analysis.image}`
-                                    : "";
+                                const imageUrl = imageUrls[analysis._id] || "";
 
                                 return (
                                     <article
@@ -223,9 +294,7 @@ function History({ onBack, onViewResult }) {
                                             <p>
                                                 Confidence:{" "}
                                                 <strong>
-                                                    {confidence === null
-                                                        ? "Not available"
-                                                        : `${confidence}%`}
+                                                    {confidenceText}
                                                 </strong>
                                             </p>
 
@@ -250,13 +319,9 @@ function History({ onBack, onViewResult }) {
                                             )}
 
                                             <button
-                                                onClick={() =>
-                                                    onViewResult(
-                                                        analysis,
-                                                        imageUrl
-                                                    )
-                                                }
+                                                onClick={() => onViewResult(analysis, imageUrl)}
                                                 className="view-result-button"
+                                                disabled={!imageUrl}
                                             >
                                                 View Result →
                                             </button>
