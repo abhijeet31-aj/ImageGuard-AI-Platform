@@ -27,7 +27,7 @@ from cv.image_reader import read_image
 from cv.ela import generate_difference_image, calculate_ela_metrics
 from cv.forgery import analyze_forgery
 from cv.manipulation import analyze_manipulation
-from ai.detector import detect_ai_image
+from ai.detector import detect_ai_image, detect_ai_coarse_regions
 
 from services.final_fusion import (
     _FORENSIC_FEATURE_NAMES,
@@ -78,6 +78,7 @@ def main():
 
     try:
         ai_detection = detect_ai_image(temp_path)
+        coarse_regions = detect_ai_coarse_regions(temp_path)
     finally:
         Path(temp_path).unlink(missing_ok=True)
 
@@ -101,16 +102,23 @@ def main():
 
     ai_probability = ai_detection["ai_probability"]
     manipulation_probability = manipulation_analysis["manipulationProbability"]
+    ai_regional_std = float(coarse_regions.get("regionalStd") or 0.0)
 
     # --------------------------------------------------------
-    # Build the exact feature vector the model sees
+    # Build the exact 13-feature vector the model sees
     # --------------------------------------------------------
 
-    feature_names = ["ai_log_odds", "manipulation_log_odds", *_FORENSIC_FEATURE_NAMES]
+    feature_names = [
+        "ai_log_odds",
+        "manipulation_log_odds",
+        "ai_regional_std",
+        *_FORENSIC_FEATURE_NAMES,
+    ]
 
     feature_values = [
         _probability_to_log_odds(ai_probability),
         _probability_to_log_odds(manipulation_probability),
+        ai_regional_std,
         *[forensic[name] for name in _FORENSIC_FEATURE_NAMES],
     ]
 
@@ -137,6 +145,7 @@ def main():
     print(f"\nRaw signals:")
     print(f"  ai_probability            = {ai_probability}")
     print(f"  manipulationProbability   = {manipulation_probability}")
+    print(f"  ai_regional_std           = {ai_regional_std}")
 
     print(f"\n{'Feature':<24s}{'raw value':>14s}{'train mean':>14s}{'train std':>12s}{'z-score':>10s}")
 
@@ -148,8 +157,18 @@ def main():
 
     print(f"\nPredicted class probabilities:")
 
-    for name, prob in sorted(zip(class_names, probabilities.tolist()), key=lambda p: -p[1]):
-        print(f"  {name:<22s} {prob * 100:.2f}%")
+    ranked = sorted(enumerate(probabilities.tolist()), key=lambda p: -p[1])
+    for idx, prob in ranked:
+        print(f"  {class_names[idx]:<22s} {prob * 100:.2f}%")
+
+    top_i, sec_i = ranked[0][0], ranked[1][0]
+    print(f"\nLogit gap ({class_names[top_i]} - {class_names[sec_i]}): bias={bias[top_i] - bias[sec_i]:+.3f}")
+    contribs = [
+        (name, float(z * (weights[i, top_i] - weights[i, sec_i])))
+        for i, (name, z) in enumerate(zip(feature_names, z_scores))
+    ]
+    for name, c in sorted(contribs, key=lambda kv: -abs(kv[1]))[:6]:
+        print(f"  {name:<24s} {c:+.3f}")
 
     print("\n" + "=" * 78)
     print(

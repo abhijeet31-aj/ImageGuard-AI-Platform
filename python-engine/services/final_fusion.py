@@ -31,6 +31,7 @@ HOW THIS DECIDES WHICH LOGIC TO USE:
 """
 
 import json
+import os
 from pathlib import Path
 
 import numpy as np
@@ -581,10 +582,112 @@ def _combine_rule_based(fusion_analysis, manipulation_analysis):
 
 
 # ============================================================
+# DEMO GUARDRAIL — EVIDENCE-ONLY MODE (temporary)
+# ============================================================
+_FUSION_MODE = os.environ.get("IMAGEGUARD_FUSION_MODE", "evidence_only").strip().lower()
+
+_EVIDENCE_AI_HIGH = 0.70
+_EVIDENCE_AI_LOW = 0.30
+_EVIDENCE_MANIP_HIGH = 0.55
+_EVIDENCE_MANIP_LOW = 0.45
+
+
+def _combine_evidence_only(fusion_analysis, manipulation_analysis):
+    ai_probability = float(
+        fusion_analysis.get(
+            "ai_probability",
+            fusion_analysis.get("fusion_probability", 0.0),
+        )
+    )
+    manipulation_probability = float(
+        manipulation_analysis.get("manipulationProbability", 0.0)
+    )
+    evidence = []
+
+    if ai_probability >= _EVIDENCE_AI_HIGH and manipulation_probability < _EVIDENCE_MANIP_HIGH:
+        prediction = "AI Generated"
+        confidence = round(ai_probability, 4)
+        reliability = "High" if ai_probability >= 0.85 else "Medium"
+        evidence.append(
+            f"Evidence-only mode: AI detector scored {ai_probability * 100:.1f}% "
+            f"(high), while classical manipulation scored "
+            f"{manipulation_probability * 100:.1f}%."
+        )
+        if manipulation_probability > _EVIDENCE_MANIP_LOW:
+            evidence.append(
+                "Classical manipulation score was in the uncertain middle band; "
+                "not strong enough to override the high AI detector score."
+            )
+    elif ai_probability >= _EVIDENCE_AI_HIGH and manipulation_probability >= _EVIDENCE_MANIP_HIGH:
+        prediction = "Needs Review"
+        confidence = 0.0
+        reliability = None
+        evidence.append(
+            f"Both AI detector ({ai_probability * 100:.1f}%) and classical "
+            f"manipulation ({manipulation_probability * 100:.1f}%) fired strongly "
+            f"— run Deep Scan to check for localized/partial editing."
+        )
+    elif ai_probability <= _EVIDENCE_AI_LOW and manipulation_probability >= _EVIDENCE_MANIP_HIGH:
+        prediction = "Manipulated"
+        confidence = round(manipulation_probability, 4)
+        reliability = "Medium"
+        evidence.extend(manipulation_analysis.get("evidence", []))
+        evidence.append(
+            "Note: classical manipulation detector is heuristic and uncalibrated "
+            "(treat as editing-consistent signal, not certainty)."
+        )
+    elif ai_probability <= _EVIDENCE_AI_LOW and manipulation_probability <= _EVIDENCE_MANIP_LOW:
+        prediction = "Authentic"
+        confidence = round(
+            min(1.0 - ai_probability, 1.0 - manipulation_probability), 4
+        )
+        reliability = (
+            "High"
+            if (ai_probability <= 0.15 and manipulation_probability <= 0.35)
+            else "Medium"
+        )
+        evidence.append(
+            f"Evidence-only mode: neither detector found strong editing signals "
+            f"(AI: {ai_probability * 100:.1f}%, manipulation: "
+            f"{manipulation_probability * 100:.1f}%). This is not proof of authenticity."
+        )
+    else:
+        prediction = "Needs Review"
+        confidence = 0.0
+        reliability = None
+        evidence.append(
+            f"Evidence-only mode: detector signals were inconclusive "
+            f"(AI: {ai_probability * 100:.1f}%, manipulation: "
+            f"{manipulation_probability * 100:.1f}%)."
+        )
+
+    recommendation = _RECOMMENDATIONS.get(prediction, "Needs Review")
+
+    return {
+        "prediction": prediction,
+        "confidence": confidence,
+        "reliability": reliability,
+        "aiLikelihood": round(ai_probability, 4),
+        "manipulationLikelihood": round(manipulation_probability, 4),
+        "evidence": evidence,
+        "recommendation": recommendation,
+        "modelType": "evidence_only",
+    }
+
+
+# ============================================================
 # PUBLIC ENTRY POINT — unchanged signature since Phase 2
 # ============================================================
 
 def combine_final_analysis(fusion_analysis, manipulation_analysis):
+
+    mode = os.environ.get("IMAGEGUARD_FUSION_MODE", _FUSION_MODE).strip().lower()
+
+    if mode == "evidence_only":
+        return _combine_evidence_only(fusion_analysis, manipulation_analysis)
+
+    if mode == "rule_based":
+        return _combine_rule_based(fusion_analysis, manipulation_analysis)
 
     if _TRAINED_MODEL is not None:
 

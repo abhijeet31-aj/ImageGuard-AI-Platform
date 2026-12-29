@@ -10,13 +10,20 @@ from transformers import AutoModelForImageClassification
 
 # Folder containing the trained ViT (Community Forensics) weights.
 # Override with the IMAGEGUARD_MODEL_DIR environment variable on other machines.
-MODEL_DIR = Path(
-    os.environ.get(
-        "IMAGEGUARD_MODEL_DIR",
-        r"D:\ImageGuardML\trained_model"
-    )
-)
+MODEL_PATH = os.environ.get("IMAGEGUARD_MODEL_DIR")
 
+if not MODEL_PATH:
+    raise RuntimeError(
+        "IMAGEGUARD_MODEL_DIR environment variable is not configured."
+    )
+
+MODEL_DIR = Path(MODEL_PATH)
+
+if not MODEL_DIR.is_dir():
+    raise FileNotFoundError(
+        f"Trained model directory not found: {MODEL_DIR}"
+    )
+    
 THRESHOLD = 0.35
 
 device = torch.device("cpu")

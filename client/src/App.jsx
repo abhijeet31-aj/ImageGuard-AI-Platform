@@ -58,6 +58,14 @@ function App() {
     }
   };
 
+  useEffect(() => {
+    return () => {
+      if (latestPreview?.startsWith("blob:")) {
+        URL.revokeObjectURL(latestPreview);
+      }
+    };
+  }, [latestPreview]);
+
   if (!isLoggedIn) {
     return authScreen === "register" ? (
       <Register onGoLogin={() => setAuthScreen("login")} />
@@ -100,13 +108,7 @@ function App() {
 
   return <Dashboard onLogout={handleLogout} onNavigate={setView} />;
 
-  useEffect(() => {
-    return () => {
-      if (latestPreview?.startsWith("blob:")) {
-        URL.revokeObjectURL(latestPreview);
-      }
-    };
-  }, [latestPreview]);
+
 }
 
 export default App;
